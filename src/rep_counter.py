@@ -29,6 +29,15 @@ EXERCISE_CONFIG = {
         "feedback_mid": "Lower Your Chest",
         "feedback_up": "Keep Core Tight",
     },
+    "DUMBBELL PRESS": {
+        "angle_key": "elbow",
+        "down_thresh": 90,
+        "up_thresh": 160,
+        "invert": True,  # Pressing UP = high angle, lowering = low angle
+        "feedback_down": "Lock Out Overhead!",
+        "feedback_mid": "Press Smoothly",
+        "feedback_up": "Control the Descent",
+    },
     "BICEP CURL": {
         "angle_key": "elbow",
         "down_thresh": 45,
@@ -117,7 +126,7 @@ class RepCounter:
             else:
                 feedback = cfg["feedback_mid"]
         else:
-            # Inverted (e.g., Shoulder Press: UP is high angle)
+            # Inverted (e.g., Dumbbell Press / Shoulder Press: UP is high angle)
             progress = int(max(0, min(100, (angle - down_t) / (up_t - down_t) * 100)))
             if angle < down_t:
                 self.stages[exercise] = "DOWN"
