@@ -99,7 +99,7 @@ class ExerciseDetector:
         hip_rng = rng("hip")
         shoulder_rng = rng("shoulder")
 
-        # Body orientation: horizontal (push-up / plank) vs upright
+        # Body orientation: horizontal (bench/push-up/plank) vs upright
         torso_dx = abs(sh[0] - hp[0])
         torso_dy = abs(sh[1] - hp[1])
         is_horizontal = torso_dx > torso_dy * 1.15
@@ -110,7 +110,9 @@ class ExerciseDetector:
         # Raw classification rules
         raw_pred = "IDLE"
         if is_horizontal:
-            if elbow_rng > 22:
+            if wrist_above_shoulder and elbow_rng > 22:
+                raw_pred = "DUMBBELL PRESS"
+            elif elbow_rng > 22:
                 raw_pred = "PUSH-UP"
             elif hip_angle > 145 and knee_angle > 145:
                 raw_pred = "PLANK"
