@@ -1,3 +1,4 @@
+import argparse
 import os
 import sys
 import cv2
@@ -13,28 +14,46 @@ from visualizer import VideoVisualizer
 
 INPUT_DIR = "input_videos"
 OUTPUT_DIR = "output_videos"
+VALID_EXT = (".mp4", ".avi", ".mov", ".mkv", ".webm")
 
 
-def find_input_video():
+def get_videos_to_process(video_arg=None):
     os.makedirs(INPUT_DIR, exist_ok=True)
-    valid_ext = (".mp4", ".avi", ".mov", ".mkv", ".webm")
-    for fname in os.listdir(INPUT_DIR):
-        if fname.lower().endswith(valid_ext):
-            return os.path.join(INPUT_DIR, fname)
-    return None
+
+    if video_arg:
+        candidate = video_arg if os.path.isabs(video_arg) else os.path.join(INPUT_DIR, video_arg)
+        if not os.path.exists(candidate):
+            print(f"[ERROR] Video not found: {candidate}")
+            return []
+        return [candidate]
+
+    files = [
+        os.path.join(INPUT_DIR, fname)
+        for fname in os.listdir(INPUT_DIR)
+        if fname.lower().endswith(VALID_EXT)
+    ]
+    # Natural sort so 1.mp4, 2.mp4, ..., 10.mp4 stay in order
+    files.sort(
+        key=lambda p: (
+            0 if os.path.splitext(os.path.basename(p))[0].isdigit() else 1,
+            int(os.path.splitext(os.path.basename(p))[0])
+            if os.path.splitext(os.path.basename(p))[0].isdigit()
+            else os.path.basename(p).lower(),
+        )
+    )
+    return files
 
 
-def main():
-    video_path = find_input_video()
-    if not video_path:
-        print(f"[ERROR] No video found in '{INPUT_DIR}/'. Please drop a video file there.")
-        return
-
+def process_single_video(video_path, mp_pose):
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     base_name = os.path.splitext(os.path.basename(video_path))[0]
     output_path = os.path.join(OUTPUT_DIR, f"{base_name}_coached.mp4")
 
     cap = cv2.VideoCapture(video_path)
+    if not cap.isOpened():
+        print(f"[ERROR] Could not open video: {video_path}")
+        return
+
     fps = cap.get(cv2.CAP_PROP_FPS) or 30.0
     width = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     height = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
@@ -43,12 +62,12 @@ def main():
     fourcc = cv2.VideoWriter_fourcc(*"mp4v")
     out = cv2.VideoWriter(output_path, fourcc, fps, (width, height))
 
-    mp_pose = mp.solutions.pose
+    # Fresh instances per video so reps/angles/waveforms never carry over
     detector = ExerciseDetector()
     counter = RepCounter()
     viz = VideoVisualizer()
 
-    print(f"[INFO] Processing: {video_path}")
+    print(f"\n[INFO] Processing: {video_path}")
     print(f"[INFO] Resolution: {width}x{height} @ {fps:.1f} FPS | Frames: {total_frames}")
 
     frame_idx = 0
@@ -90,12 +109,33 @@ def main():
             frame_idx += 1
             if frame_idx % 60 == 0 or frame_idx == total_frames:
                 pct = (frame_idx / total_frames * 100) if total_frames else 0
-                print(f"[PROGRESS] {frame_idx}/{total_frames} frames ({pct:.1f}%)")
+                print(f"[PROGRESS] {base_name}: {frame_idx}/{total_frames} frames ({pct:.1f}%)")
 
     cap.release()
     out.release()
-    print(f"\n[DONE] Saved annotated video to: {output_path}")
-    print(f"[SUMMARY] Reps counted: {counter.reps} | Plank: {int(counter.plank_seconds)}s")
+    print(f"[DONE] Saved: {output_path}")
+    print(f"[SUMMARY] {base_name} -> Reps: {counter.reps} | Plank: {int(counter.plank_seconds)}s")
+
+
+def main():
+    parser = argparse.ArgumentParser(description="AI Workout Coach video processor")
+    parser.add_argument(
+        "video",
+        nargs="?",
+        default=None,
+        help="Optional filename inside input_videos/ (e.g., 1.mp4). Omit to run all in order.",
+    )
+    args = parser.parse_args()
+
+    videos = get_videos_to_process(args.video)
+    if not videos:
+        print(f"[ERROR] No video found in '{INPUT_DIR}/'.")
+        return
+
+    mp_pose = mp.solutions.pose
+    for idx, video_path in enumerate(videos, start=1):
+        print(f"\n=== [{idx}/{len(videos)}] {os.path.basename(video_path)} ===")
+        process_single_video(video_path, mp_pose)
 
 
 if __name__ == "__main__":
