@@ -1,6 +1,3 @@
-import time
-
-
 EXERCISE_CONFIG = {
     "SQUAT": {
         "angle_key": "knee",
@@ -64,20 +61,15 @@ class RepCounter:
         self.reps = {ex: 0 for ex in EXERCISE_CONFIG}
         self.stages = {ex: "UP" for ex in EXERCISE_CONFIG}
         self.plank_seconds = 0.0
-        self._last_time = None
 
-    def update(self, exercise, angles):
+    def update(self, exercise, angles, dt=1.0 / 30.0):
         """
-        Update rep count / timer for the detected exercise.
+        Update rep count / timer for the detected exercise using video time `dt`.
         Returns a dictionary with state, counts, progress (0..100), active_angle, and feedback.
         """
-        now = time.time()
-        dt = (now - self._last_time) if self._last_time else 0.0
-        self._last_time = now
-
         if exercise == "PLANK":
-            self.plank_seconds += dt
-            hip = angles["hip"]
+            self.plank_seconds += max(0.0, float(dt))
+            hip = angles.get("hip", 180.0)
             feedback = "Great Straight Line!" if hip > 155 else "Raise/Lower Hips"
             return {
                 "exercise": exercise,
@@ -105,14 +97,13 @@ class RepCounter:
             }
 
         cfg = EXERCISE_CONFIG[exercise]
-        angle = angles[cfg["angle_key"]]
+        angle = angles.get(cfg["angle_key"], 0.0)
         down_t = cfg["down_thresh"]
         up_t = cfg["up_thresh"]
         stage = self.stages[exercise]
         is_bottom = False
 
         if not cfg["invert"]:
-            # Progress: 0% at up_thresh, 100% at down_thresh
             progress = int(max(0, min(100, (up_t - angle) / (up_t - down_t) * 100)))
             if angle > up_t:
                 self.stages[exercise] = "UP"
@@ -126,7 +117,6 @@ class RepCounter:
             else:
                 feedback = cfg["feedback_mid"]
         else:
-            # Inverted (e.g., Dumbbell Press / Shoulder Press: UP is high angle)
             progress = int(max(0, min(100, (angle - down_t) / (up_t - down_t) * 100)))
             if angle < down_t:
                 self.stages[exercise] = "DOWN"
