@@ -1,5 +1,5 @@
+from collections import Counter, deque
 import numpy as np
-from collections import deque, Counter
 
 
 def calculate_angle(a, b, c):
@@ -15,12 +15,13 @@ def calculate_angle(a, b, c):
 
 
 class ExerciseDetector:
-    def __init__(self, history_len=35, smooth_len=15):
+    def __init__(self, history_len=24, smooth_len=9):
         self.angle_history = {
             "elbow": deque(maxlen=history_len),
             "knee": deque(maxlen=history_len),
             "hip": deque(maxlen=history_len),
             "shoulder": deque(maxlen=history_len),
+            "knee_diff": deque(maxlen=history_len),
         }
         self.pred_history = deque(maxlen=smooth_len)
         self.current_exercise = "DETECTING..."
@@ -35,7 +36,6 @@ class ExerciseDetector:
         Analyze MediaPipe pose landmarks and return:
         (exercise_name, confidence, angles_dict)
         """
-        # Use whichever side is more visible (left vs right)
         left_vis = (
             landmarks[11].visibility + landmarks[23].visibility + landmarks[25].visibility
         )
@@ -58,13 +58,11 @@ class ExerciseDetector:
             kn = self._get_landmark(landmarks, 26)
             ak = self._get_landmark(landmarks, 28)
 
-        # Core joint angles
         elbow_angle = calculate_angle(sh, el, wr)
         knee_angle = calculate_angle(hp, kn, ak)
         hip_angle = calculate_angle(sh, hp, kn)
         shoulder_angle = calculate_angle(hp, sh, el)
 
-        # Opposite knee for lunge detection
         l_knee = calculate_angle(
             self._get_landmark(landmarks, 23),
             self._get_landmark(landmarks, 25),
@@ -84,61 +82,64 @@ class ExerciseDetector:
             "shoulder": shoulder_angle,
             "left_knee": l_knee,
             "right_knee": r_knee,
+            "knee_diff": knee_diff,
         }
 
-        for k in self.angle_history:
+        for k in ("elbow", "knee", "hip", "shoulder", "knee_diff"):
             self.angle_history[k].append(angles[k])
 
-        # Motion ranges over the rolling window
         def rng(key):
             vals = self.angle_history[key]
-            return (max(vals) - min(vals)) if len(vals) >= 10 else 0.0
+            return (max(vals) - min(vals)) if len(vals) >= 6 else 0.0
 
         elbow_rng = rng("elbow")
         knee_rng = rng("knee")
         hip_rng = rng("hip")
         shoulder_rng = rng("shoulder")
+        avg_knee_diff = (
+            float(np.mean(self.angle_history["knee_diff"]))
+            if len(self.angle_history["knee_diff"]) >= 6
+            else knee_diff
+        )
 
-        # Body orientation: horizontal (bench/push-up/plank) vs upright
+        # Horizontal torso covers bench press, planks, and push-ups
         torso_dx = abs(sh[0] - hp[0])
         torso_dy = abs(sh[1] - hp[1])
-        is_horizontal = torso_dx > torso_dy * 1.15
+        is_horizontal = torso_dx > torso_dy * 0.92
 
-        # Wrist position relative to shoulder (y increases downward)
-        wrist_above_shoulder = wr[1] < sh[1] - 0.05
+        wrist_above_shoulder = wr[1] < sh[1] - 0.03
+        hip_visible = hp[2] > 0.45 and kn[2] > 0.45
 
-        # Raw classification rules
         raw_pred = "IDLE"
         if is_horizontal:
-            if wrist_above_shoulder and elbow_rng > 22:
+            if wrist_above_shoulder and elbow_rng > 18:
                 raw_pred = "DUMBBELL PRESS"
-            elif elbow_rng > 22:
-                raw_pred = "PUSH-UP"
-            elif hip_angle > 145 and knee_angle > 145:
+            elif elbow_rng < 16 and shoulder_rng < 16 and hip_rng < 16:
                 raw_pred = "PLANK"
-            else:
+            elif elbow_rng >= 16:
                 raw_pred = "PUSH-UP"
+            else:
+                raw_pred = "PLANK"
         else:
-            if knee_rng > 25 and hip_rng > 20:
-                if knee_diff > 28:
+            if hip_visible and knee_rng > 22 and hip_rng > 16:
+                if avg_knee_diff > 22 or max(l_knee, r_knee) - min(l_knee, r_knee) > 32:
                     raw_pred = "LUNGE"
                 else:
                     raw_pred = "SQUAT"
-            elif wrist_above_shoulder and shoulder_rng > 20:
+            elif wrist_above_shoulder and shoulder_rng > 18:
                 raw_pred = "SHOULDER PRESS"
-            elif elbow_rng > 30 and knee_rng < 20:
+            elif elbow_rng > 18:
                 raw_pred = "BICEP CURL"
             else:
                 raw_pred = "IDLE"
 
         self.pred_history.append(raw_pred)
 
-        # Majority-vote smoothing (ignoring IDLE unless dominant)
         counts = Counter(self.pred_history)
         top_ex, top_count = counts.most_common(1)[0]
         if top_ex == "IDLE" and len(counts) > 1:
             second_ex, second_count = counts.most_common(2)[1]
-            if second_count >= len(self.pred_history) * 0.35:
+            if second_count >= len(self.pred_history) * 0.30:
                 top_ex, top_count = second_ex, second_count
 
         self.current_exercise = top_ex
