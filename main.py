@@ -1,7 +1,7 @@
 import argparse
+from collections import Counter
 import os
 import sys
-from collections import Counter
 import cv2
 import mediapipe as mp
 
@@ -34,7 +34,9 @@ def get_videos_to_process(video_arg=None):
     os.makedirs(INPUT_DIR, exist_ok=True)
 
     if video_arg:
-        candidate = video_arg if os.path.isabs(video_arg) else os.path.join(INPUT_DIR, video_arg)
+        candidate = (
+            video_arg if os.path.isabs(video_arg) else os.path.join(INPUT_DIR, video_arg)
+        )
         if not os.path.exists(candidate):
             print(f"[ERROR] Video not found: {candidate}")
             return []
@@ -56,7 +58,13 @@ def get_videos_to_process(video_arg=None):
     return files
 
 
-def process_single_video(video_path, mp_pose, forced_exercise=None, lock_exercise=True, max_infer_width=1280):
+def process_single_video(
+    video_path,
+    mp_pose,
+    forced_exercise=None,
+    lock_exercise=True,
+    max_infer_width=1280,
+):
     os.makedirs(OUTPUT_DIR, exist_ok=True)
     base_name = os.path.splitext(os.path.basename(video_path))[0]
     output_path = os.path.join(OUTPUT_DIR, f"{base_name}_coached.mp4")
@@ -75,18 +83,17 @@ def process_single_video(video_path, mp_pose, forced_exercise=None, lock_exercis
     fourcc = cv2.VideoWriter_fourcc(*"mp4v")
     out = cv2.VideoWriter(output_path, fourcc, fps, (width, height))
 
-    # Shorter history for very short clips so detection starts sooner
-    short_clip = total_frames > 0 and total_frames < 90
+    short_clip = 0 < total_frames < 90
     detector = ExerciseDetector(
-        history_len=16 if short_clip else 35,
-        smooth_len=7 if short_clip else 15,
+        history_len=12 if short_clip else 24,
+        smooth_len=5 if short_clip else 9,
     )
     counter = RepCounter()
     viz = VideoVisualizer()
 
     locked_exercise = forced_exercise
     lock_candidates = []
-    lock_threshold = 8 if short_clip else 18
+    lock_threshold = 5 if short_clip else 14
     exercise_counts = Counter()
 
     print(f"\n[INFO] Processing: {video_path}")
@@ -136,14 +143,23 @@ def process_single_video(video_path, mp_pose, forced_exercise=None, lock_exercis
                         display_conf = confidence
                     else:
                         active_ex = locked_exercise
-                        display_conf = 100.0 if detected_ex == locked_exercise else max(confidence, 75.0)
+                        display_conf = (
+                            100.0
+                            if detected_ex == locked_exercise
+                            else max(confidence, 75.0)
+                        )
                 else:
                     active_ex = detected_ex
                     display_conf = confidence
 
                 exercise_counts[active_ex] += 1
                 state = counter.update(active_ex, angles, dt=dt)
-                viz.draw_neon_skeleton(frame, lm, is_rep_bottom=state["is_rep_bottom"])
+                viz.draw_neon_skeleton(
+                    frame,
+                    lm,
+                    is_rep_bottom=state["is_rep_bottom"],
+                    rep_flash=state.get("rep_flash", False),
+                )
                 viz.draw_hud(frame, state, display_conf)
             else:
                 empty_state = {
@@ -155,6 +171,7 @@ def process_single_video(video_path, mp_pose, forced_exercise=None, lock_exercis
                     "angle": 0,
                     "feedback": "Step Into Camera View",
                     "is_rep_bottom": False,
+                    "rep_flash": False,
                     "unit": "REPS",
                 }
                 viz.draw_hud(frame, empty_state, 0.0)
@@ -163,12 +180,16 @@ def process_single_video(video_path, mp_pose, forced_exercise=None, lock_exercis
             frame_idx += 1
             if frame_idx % 60 == 0 or frame_idx == total_frames:
                 pct = (frame_idx / total_frames * 100) if total_frames else 0
-                print(f"[PROGRESS] {base_name}: {frame_idx}/{total_frames} frames ({pct:.1f}%)")
+                print(
+                    f"[PROGRESS] {base_name}: {frame_idx}/{total_frames} frames ({pct:.1f}%)"
+                )
 
     cap.release()
     out.release()
     print(f"[DONE] Saved: {output_path}")
-    print(f"[SUMMARY] {base_name} -> Reps: {counter.reps} | Plank: {counter.plank_seconds:.1f}s")
+    print(
+        f"[SUMMARY] {base_name} -> Reps: {counter.reps} | Plank: {counter.plank_seconds:.1f}s"
+    )
     print(f"[FRAMES]  {base_name} -> {dict(exercise_counts)}")
 
 
@@ -202,7 +223,10 @@ def main():
     if args.exercise:
         forced_exercise = normalize_exercise_name(args.exercise)
         if not forced_exercise:
-            print(f"[ERROR] Invalid --exercise '{args.exercise}'. Choose from: {', '.join(VALID_EXERCISES)}")
+            print(
+                f"[ERROR] Invalid --exercise '{args.exercise}'. "
+                f"Choose from: {', '.join(VALID_EXERCISES)}"
+            )
             return
 
     videos = get_videos_to_process(args.video)
