@@ -1,7 +1,8 @@
+![Push-Up Demo](assets/push_up_demo.gif)
 # AI Workout Coach
 
 An offline, zero-cost computer vision workout analyzer built with **MediaPipe Pose, OpenCV, and NumPy**. It processes raw workout videos and exports broadcast-style annotated videos with automatic exercise detection, repetition counting, form cues, and a live HUD overlay.
-
+[![Watch the Demo](https://img.youtube.com/vi/GKBPjw4P-to/maxresdefault.jpg)](https://www.youtube.com/watch?v=GKBPjw4P-to)
 No web dashboard, Docker setup, cloud deployment, or paid GPU hosting required.
 
 ## Key Features
